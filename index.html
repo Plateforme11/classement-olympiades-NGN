@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Olympiades - Système Expert Local</title>
+    <style>
+        :root {
+            --primary-color: #2c3e50;
+            --secondary-color: #27ae60;
+            --accent-color: #3498db;
+            --danger-color: #e74c3c;
+            --hover-bg: #e3f2fd;
+        }
+
+        body { font-family: 'Segoe UI', Tahoma, sans-serif; background: #f0f4f8; padding: 20px; margin: 0; }
+        .container { width: 98%; max-width: 1400px; background: white; padding: 20px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); margin: auto; }
+        
+        .header-flex { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; border-bottom: 2px solid #eee; padding-bottom: 15px; }
+        h1 { color: var(--primary-color); margin: 0; }
+        
+        .btn-group { display: flex; gap: 10px; }
+        .btn { border: none; padding: 12px 20px; border-radius: 6px; cursor: pointer; font-weight: bold; transition: 0.3s; color: white; }
+        .btn-calc { background-color: var(--secondary-color); font-size: 1.1em; }
+        .btn-calc:hover { background-color: #219150; transform: scale(1.02); }
+        .btn-reset { background-color: var(--danger-color); }
+
+        /* Suppression des flèches sur les inputs number */
+        input::-webkit-outer-spin-button,
+        input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+        input[type=number] { -moz-appearance: textfield; }
+
+        .table-wrapper { overflow-x: auto; margin-top: 20px; border-radius: 8px; border: 1px solid #ddd; }
+        table { width: 100%; border-collapse: collapse; min-width: 1100px; }
+        th { background-color: #34495e; color: white; padding: 12px; font-size: 0.85em; position: sticky; top: 0; z-index: 10; }
+        td { padding: 8px; border-bottom: 1px solid #eee; text-align: center; }
+        
+        #scoreboard-body tr:hover { background-color: var(--hover-bg) !important; }
+
+        input { border: 1px solid #cbd5e0; border-radius: 4px; padding: 8px; transition: 0.2s; background: white; }
+        input:focus { border-color: var(--accent-color); outline: none; background: #fffde7 !important; }
+        
+        .input-epr-name { background: transparent; color: white; border: 1px solid rgba(255,255,255,0.3); text-align: center; font-weight: bold; width: 95px; }
+        .input-team-name { font-weight: bold; width: 180px; text-align: left; }
+        .input-score { width: 60px; text-align: center; font-size: 1.1em; }
+
+        .rank-col { font-weight: bold; width: 50px; background: #f8f9fa; font-size: 1.2em; }
+        .final-total { font-weight: bold; font-size: 1.1em; color: var(--secondary-color); background: #eafaf1; padding: 5px; border-radius: 4px; min-width: 80px; }
+        
+        /* Couleurs du podium */
+        tr:nth-child(1) .rank-col { background: linear-gradient(135deg, #ffd700, #ffecb3) !important; color: #5d4037; }
+        tr:nth-child(2) .rank-col { background: linear-gradient(135deg, #c0c0c0, #e0e0e0) !important; color: #455a64; }
+        tr:nth-child(3) .rank-col { background: linear-gradient(135deg, #cd7f32, #ffccbc) !important; color: #5d4037; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="header-flex">
+        <div>
+            <h1>🏆 Olympiades : Classement Local</h1>
+            <p style="color: #7f8c8d; margin-top: 5px;">Sauvegarde automatique dans ce navigateur. Les scores "0" ne rapportent pas de points.</p>
+        </div>
+        <div class="btn-group">
+            <button class="btn btn-calc" onclick="calculate()">🚀 Mettre à jour le classement</button>
+            <button class="btn btn-reset" onclick="resetAll()">🔄 Tout Réinitialiser</button>
+        </div>
+    </div>
+
+    <div class="table-wrapper">
+        <table>
+            <thead>
+                <tr id="header-row"></tr>
+            </thead>
+            <tbody id="scoreboard-body"></tbody>
+        </table>
+    </div>
+</div>
+
+<script>
+    let teams = [];
+    let epreuveNames = ["Épr. 1", "Épr. 2", "Épr. 3", "Épr. 4", "Épr. 5", "Épr. 6", "Épr. 7"];
+
+    function initData() {
+        const savedTeams = localStorage.getItem('olympiades_teams');
+        const savedEprs = localStorage.getItem('olympiades_names');
+
+        if (savedEprs) epreuveNames = JSON.parse(savedEprs);
+
+        if (savedTeams) {
+            teams = JSON.parse(savedTeams);
+        } else {
+            // Création de 30 équipes par défaut
+            for (let i = 1; i <= 30; i++) {
+                teams.push({
+                    id: i,
+                    name: "Équipe " + i,
+                    rawScores: [0, 0, 0, 0, 0, 0, 0],
+                    pointsAccumulated: 0
+                });
+            }
+        }
+        render();
+    }
+
+    function saveCurrentInputs() {
+        const teamRows = document.querySelectorAll('#scoreboard-body tr');
+        teamRows.forEach((row) => {
+            const teamId = parseInt(row.getAttribute('data-team-id'));
+            const team = teams.find(t => t.id === teamId);
+            if (team) {
+                team.name = row.querySelector('.input-team-name').value;
+                const scoreInputs = row.querySelectorAll('.input-score');
+                scoreInputs.forEach((input, i) => {
+                    team.rawScores[i] = parseFloat(input.value) || 0;
+                });
+            }
+        });
+
+        const eprInputs = document.querySelectorAll('.input-epr-name');
+        eprInputs.forEach((input, i) => { epreuveNames[i] = input.value; });
+
+        localStorage.setItem('olympiades_teams', JSON.stringify(teams));
+        localStorage.setItem('olympiades_names', JSON.stringify(epreuveNames));
+    }
+
+    function calculate() {
+        saveCurrentInputs();
+
+        let pointsTable = Array(teams.length).fill(0).map(() => Array(7).fill(0));
+
+        for (let eprIdx = 0; eprIdx < 7; eprIdx++) {
+            // Trier les équipes par score sur cette épreuve précise
+            let currentEprList = teams.map(t => ({ id: t.id, score: t.rawScores[eprIdx] }));
+            currentEprList.sort((a, b) => b.score - a.score);
+
+            for (let i = 0; i < currentEprList.length; i++) {
+                let points = 0;
+                if (currentEprList[i].score > 0) {
+                    if (i > 0 && currentEprList[i].score === currentEprList[i-1].score) {
+                        // Ex-aequo : on récupère les points attribués au précédent
+                        let prevTeamId = currentEprList[i-1].id;
+                        let prevTeamIdx = teams.findIndex(t => t.id === prevTeamId);
+                        points = pointsTable[prevTeamIdx][eprIdx];
+                    } else {
+                        // Règle de compétition : 30 points pour le 1er, 29 pour le 2e, etc.
+                        points = Math.max(0, 30 - i);
+                    }
+                }
+                let teamIndex = teams.findIndex(t => t.id === currentEprList[i].id);
+                pointsTable[teamIndex][eprIdx] = points;
+            }
+        }
+
+        teams.forEach((team, idx) => {
+            team.pointsAccumulated = pointsTable[idx].reduce((a, b) => a + b, 0);
+        });
+
+        // Tri du tableau général par points accumulés
+        teams.sort((a, b) => b.pointsAccumulated - a.pointsAccumulated);
+        localStorage.setItem('olympiades_teams', JSON.stringify(teams));
+        render();
+    }
+
+    function resetAll() {
+        if(confirm("Voulez-vous vraiment TOUT effacer (équipes et scores) ?")) {
+            localStorage.clear();
+            location.reload();
+        }
+    }
+
+    function render() {
+        const headerRow = document.getElementById('header-row');
+        let headerContent = `<th class="rank-col">Rang</th><th>Nom de l'Équipe</th>`;
+        epreuveNames.forEach((name, i) => {
+            headerContent += `<th><input type="text" class="input-epr-name" value="${name}" oninput="saveCurrentInputs()"></th>`;
+        });
+        headerContent += `<th>TOTAL</th>`;
+        headerRow.innerHTML = headerContent;
+
+        const tbody = document.getElementById('scoreboard-body');
+        tbody.innerHTML = "";
+
+        teams.forEach((team, index) => {
+            const row = document.createElement('tr');
+            row.setAttribute('data-team-id', team.id);
+            
+            let scoresHTML = "";
+            team.rawScores.forEach((score) => {
+                scoresHTML += `<td><input type="number" class="input-score" value="${score}" min="0" onwheel="this.blur()" oninput="saveCurrentInputs()"></td>`;
+            });
+
+            row.innerHTML = `
+                <td class="rank-col">${index + 1}</td>
+                <td><input type="text" class="input-team-name" value="${team.name}" oninput="saveCurrentInputs()"></td>
+                ${scoresHTML}
+                <td class="final-total">${team.pointsAccumulated} pts</td>
+            `;
+            tbody.appendChild(row);
+        });
+    }
+
+    window.onload = initData;
+</script>
+
+</body>
+</html>
